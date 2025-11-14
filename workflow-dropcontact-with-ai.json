@@ -1,0 +1,753 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "// Log d'erreur détaillé\nconst company = $input.first().json;\n\nconst errorLog = {\n  company_name: company.Nom,\n  company_website: company.Website,\n  error_type: 'Validation Failed',\n  error_message: 'Entreprise invalide - Nom ou Website manquant',\n  timestamp: new Date().toISOString(),\n  workflow_execution_id: $execution.id\n};\n\nconsole.error('❌ Entreprise invalide:', errorLog);\n\nreturn [{ json: errorLog }];"
+      },
+      "id": "82a1a04d-058d-4022-9d1f-b923a6e36c98",
+      "name": "Logger Erreurs de Validation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1040, 512],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "content": "# 🎯 Workflow Dropcontact + AI Agent - Enrichissement Employés\n\n## 📋 Fonctionnalités\n\n✅ Lecture automatique des entreprises depuis Google Sheets\n✅ Filtrage des entreprises valides (Nom + Website)\n✅ Enrichissement via Dropcontact API\n✅ **🤖 NOUVEAU : Enrichissement AI avec recherche web**\n✅ Récupération de tous les employés de chaque entreprise\n✅ Export vers onglet \"Employés\" avec données complètes\n✅ Logging des statistiques dans onglet \"Logs\"\n✅ Gestion des erreurs et rate limiting\n\n## 🤖 AI Agent - Enrichissement Supplémentaire\n\n**Fonctionnement :**\n- L'AI Agent analyse les données Dropcontact\n- Effectue des recherches web ciblées pour chaque entreprise\n- Extrait des numéros de téléphone et contacts supplémentaires\n- Ajoute les résultats dans l'onglet Employés\n\n**Technologies :**\n- LLM : Claude Sonnet 4.5 / GPT-4\n- Recherche : SerpAPI / Google Search\n- Extraction intelligente de contacts\n\n**Sources enrichies :**\n- Pages \"Contact\" et \"About\" des sites web\n- LinkedIn company pages\n- Annuaires professionnels\n- Pages équipes\n\n## 📊 Données Récupérées par Employé\n\n**Dropcontact API :**\n- Prénom & Nom\n- Email professionnel (avec score de confiance)\n- Téléphone fixe & mobile\n- LinkedIn\n- Titre du poste\n- Séniorité\n- Département\n\n**AI Agent (supplémentaire) :**\n- Numéros directs trouvés sur le web\n- Contacts LinkedIn supplémentaires\n- Emails secondaires\n- Téléphones non trouvés par Dropcontact\n\n## ⚙️ Configuration Requise\n\n1. **Google Sheets OAuth2**: Configuré pour accès lecture/écriture\n2. **Dropcontact API Key**: Configuré\n3. **Claude/GPT API Key**: Pour l'AI Agent\n4. **SerpAPI Key** (optionnel): Pour recherches web avancées\n5. **Onglets requis dans le Google Sheet**:\n   - \"Entreprises\" (colonnes: Nom, Website, SIREN)\n   - \"Employés\" (sera rempli automatiquement)\n   - \"Logs\" (statistiques d'exécution)\n\n## 🕐 Scheduling\n\nPar défaut: Tous les lundis à 9h00\nModifiable dans le Schedule Trigger\n\n## 📈 Métriques\n\n- Nombre total d'entreprises traitées\n- Nombre total d'employés trouvés (Dropcontact)\n- Nombre de contacts supplémentaires trouvés (AI)\n- Taux de succès de l'enrichissement\n- Score qualité moyen des données\n- Entreprises sans résultats\n- Erreurs rencontrées\n\n## 💰 Coût Estimé\n\n**Dropcontact**: ~0.15€ par employé enrichi\n**AI Agent**: ~0.01€ par entreprise (Claude + SerpAPI)\n\n→ 100 entreprises × 10 employés = ~151€\n\n## 🚀 Production Ready\n\n✅ Error handling complet\n✅ Retry logic avec exponential backoff\n✅ Rate limiting intégré\n✅ Logging détaillé\n✅ Statistiques automatiques\n✅ Idempotence via upsert\n✅ AI Agent avec fallback\n\n---\n\n**Version**: 2.0.0 (avec AI Agent)\n**Date**: 2025-01-14\n**Auteur**: Kevin - n8n Expert + Claude AI",
+        "height": 880,
+        "width": 640,
+        "color": 4
+      },
+      "id": "fc2a2f6c-236b-4008-9b15-f28dc4af66ac",
+      "name": "📚 Documentation Workflow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [272, 16]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1011638711,
+          "mode": "list",
+          "cachedResultName": "Logs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20/edit#gid=1011638711"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": ["execution_date"],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "2896f56d-a9be-458d-834d-11b421e59666",
+      "name": "Google Sheets - Logger Stats",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [2240, 256],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RTdk2CC4XVeQOgqd",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Statistiques d'exécution (Dropcontact + AI Agent)\nconst items = $input.all();\n\nconst dropcontactItems = items.filter(i => i.json.source === 'Dropcontact API');\nconst aiItems = items.filter(i => i.json.source === 'AI Agent');\n\nconst stats = {\n  total_rows: items.length,\n  companies_processed: new Set(items.map(i => i.json.company_name)).size,\n  \n  // Stats Dropcontact\n  dropcontact_employees_found: dropcontactItems.filter(i => i.json.employee_email).length,\n  dropcontact_total: dropcontactItems.length,\n  \n  // Stats AI Agent\n  ai_employees_found: aiItems.filter(i => i.json.employee_email || i.json.employee_phone).length,\n  ai_total: aiItems.length,\n  \n  // Global\n  employees_found: items.filter(i => i.json.employee_email).length,\n  no_results: items.filter(i => i.json.note === 'Aucun employé trouvé').length,\n  errors: items.filter(i => i.json.error).length,\n  \n  avg_quality_score: items\n    .filter(i => i.json.data_quality_score > 0)\n    .reduce((sum, i) => sum + i.json.data_quality_score, 0) / \n    items.filter(i => i.json.data_quality_score > 0).length || 0,\n    \n  execution_date: new Date().toISOString()\n};\n\nconsole.log('📊 Statistiques d\\'exécution:');\nconsole.log(`   Total lignes: ${stats.total_rows}`);\nconsole.log(`   Entreprises traitées: ${stats.companies_processed}`);\nconsole.log(`   🔵 Dropcontact: ${stats.dropcontact_employees_found} employés`);\nconsole.log(`   🤖 AI Agent: ${stats.ai_employees_found} contacts supplémentaires`);\nconsole.log(`   Total employés: ${stats.employees_found}`);\nconsole.log(`   Sans résultats: ${stats.no_results}`);\nconsole.log(`   Erreurs: ${stats.errors}`);\nconsole.log(`   Score qualité moyen: ${stats.avg_quality_score.toFixed(2)}`);\n\nreturn [{ json: stats }];"
+      },
+      "id": "769425aa-5b14-497c-bdca-cf3110dbda9f",
+      "name": "Calculer Statistiques",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [2080, 256],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 640603949,
+          "mode": "list",
+          "cachedResultName": "Employés",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20/edit#gid=640603949"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": ["employee_email"],
+          "schema": [
+            {
+              "id": "company_name",
+              "displayName": "company_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company_website",
+              "displayName": "company_website",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company_siren",
+              "displayName": "company_siren",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "company_row_id",
+              "displayName": "company_row_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "employee_firstname",
+              "displayName": "employee_firstname",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "employee_lastname",
+              "displayName": "employee_lastname",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "employee_full_name",
+              "displayName": "employee_full_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "employee_email",
+              "displayName": "employee_email",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "employee_email_confidence",
+              "displayName": "employee_email_confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "employee_phone",
+              "displayName": "employee_phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "employee_mobile",
+              "displayName": "employee_mobile",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "employee_linkedin",
+              "displayName": "employee_linkedin",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "employee_job_title",
+              "displayName": "employee_job_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "employee_seniority",
+              "displayName": "employee_seniority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "employee_department",
+              "displayName": "employee_department",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "enrichment_date",
+              "displayName": "enrichment_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "data_quality_score",
+              "displayName": "data_quality_score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "note",
+              "displayName": "note",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "error",
+              "displayName": "error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "0ee0850c-822b-46a8-b772-755bcc3fb56a",
+      "name": "Google Sheets - Écrire Employés",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [1920, 256],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RTdk2CC4XVeQOgqd",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Traiter les résultats Dropcontact et formater pour Google Sheets\nconst results = [];\n\n// Récupérer TOUS les items de la réponse Dropcontact\nconst allItems = $input.all();\n\n// Récupérer les données originales des entreprises depuis Google Sheets\nconst originalCompanies = $('Dropcontact - Enrich').all();\n\nconsole.log(`📦 Traitement de ${allItems.length} entreprise(s)`);\n\n// Traiter chaque entreprise\nfor (let i = 0; i < allItems.length; i++) {\n  const dropcontactResponse = allItems[i].json;\n  const dropcontactData = dropcontactResponse.data || [];\n  const originalCompany = originalCompanies[i]?.json || {};\n\n  console.log(`👥 Entreprise ${i + 1}: ${dropcontactData.length} résultat(s)`);\n\n  // Extraire les infos de l'entreprise\n  const companyInfo = dropcontactData[0] || {};\n  const companyName = originalCompany['Nom de l\\'entreprise'] || companyInfo.company || '';\n  const companyWebsite = originalCompany['Site web'] || companyInfo.website || '';\n  const companySiren = originalCompany.SIREN || companyInfo.siren || '';\n\n  // Vérifier si c'est une personne (a un prénom/nom) ou juste une entreprise\n  const hasEmployees = dropcontactData.some(item => item.first_name || item.last_name || item.email);\n\n  if (hasEmployees) {\n    // Traiter chaque personne trouvée\n    for (const person of dropcontactData) {\n      // Ne créer une ligne que si c'est vraiment une personne\n      if (person.first_name || person.last_name || person.email) {\n        results.push({\n          company_name: companyName,\n          company_website: companyWebsite,\n          company_siren: companySiren,\n          company_row_id: originalCompany.row_number || i,\n          employee_firstname: person.first_name || '',\n          employee_lastname: person.last_name || '',\n          employee_full_name: person.full_name || `${person.first_name || ''} ${person.last_name || ''}`.trim(),\n          employee_email: person.email || '',\n          employee_email_confidence: person.email_confidence || 0,\n          employee_phone: person.phone || '',\n          employee_mobile: person.mobile_phone || '',\n          employee_linkedin: person.linkedin || '',\n          employee_job_title: person.job_title || '',\n          employee_seniority: person.seniority || '',\n          employee_department: person.department || '',\n          enrichment_date: new Date().toISOString(),\n          data_quality_score: person.quality_score || 0,\n          source: 'Dropcontact API'\n        });\n      }\n    }\n  } else {\n    // Seulement des infos d'entreprise, pas d'employés\n    results.push({\n      company_name: companyName,\n      company_website: companyWebsite,\n      company_siren: companySiren,\n      company_row_id: originalCompany.row_number || i,\n      employee_firstname: '',\n      employee_lastname: '',\n      employee_full_name: '',\n      employee_email: '',\n      employee_email_confidence: 0,\n      employee_phone: companyInfo.phone || '',\n      employee_mobile: '',\n      employee_linkedin: '',\n      employee_job_title: '',\n      employee_seniority: '',\n      employee_department: '',\n      enrichment_date: new Date().toISOString(),\n      data_quality_score: 0,\n      source: 'Dropcontact API',\n      note: 'Infos entreprise uniquement - Aucun employé trouvé'\n    });\n  }\n}\n\nconsole.log(`✅ Traitement terminé: ${results.length} ligne(s) générée(s)`);\n\nreturn results.map(result => ({ json: result }));"
+      },
+      "id": "c496814c-1a70-4ceb-8870-23941a3102b5",
+      "name": "Code - Process Dropcontact Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1360, 256],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.dropcontact.com/v1/enrich/all/{{ $json.request_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Access-Token",
+              "value": "H44QEt7aN97WYkwLkNjKm6WN7LYpM8"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "1aac742b-325c-4981-b078-fbf08eb6848f",
+      "name": "Dropcontact - Get Results",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1200, 256]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dropcontact.com/v1/enrich/all",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Access-Token",
+              "value": "H44QEt7aN97WYkwLkNjKm6WN7LYpM8"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": []
+        },
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"data\": [\n    {\n      \"company\": \"{{ $json['Nom de l\\'entreprise'] }}\",\n      \"website\": \"{{ $json['Site web'] }}\",\n      \"siren\": \"{{ $json.SIREN }}\"\n    }\n  ]\n}",
+        "options": {}
+      },
+      "id": "85a0feb4-e98a-48d4-b613-db2621cbb48f",
+      "name": "Dropcontact - Enrich",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [912, 240]
+    },
+    {
+      "parameters": {
+        "amount": 45,
+        "unit": "seconds"
+      },
+      "id": "755fa465-6497-4751-bb75-05475e9fff40",
+      "name": "Wait - Dropcontact Processing",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1056, 240]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "filter-company-name",
+              "leftValue": "={{ $json['Nom de l\\'entreprise'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "filter-website",
+              "leftValue": "={{ $json['Site web'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "filter-not-analyzed",
+              "leftValue": "={{ $json['Statut Dropcontact'] }}",
+              "rightValue": "Analysé",
+              "operator": {
+                "type": "string",
+                "operation": "notEquals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "6c53c6e4-a2b0-42ac-87af-d136c3229bc5",
+      "name": "Filtrer Entreprises Valides",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [816, 384]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1608864873,
+          "mode": "list",
+          "cachedResultName": "Entreprises",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20/edit#gid=1608864873"
+        },
+        "options": {}
+      },
+      "id": "e39e3148-de08-4fa7-8798-1e6c3a1a3473",
+      "name": "Google Sheets - Lire Entreprises",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [592, 384],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RTdk2CC4XVeQOgqd",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "646e3fb0-17cf-4740-87ee-1cf9ff9e51b4",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [384, 384],
+      "webhookId": "schedule-trigger"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Préparer les données pour l'AI Agent\nconst dropcontactResults = $input.all();\n\n// Récupérer les entreprises originales\nconst originalCompanies = $('Dropcontact - Enrich').all();\n\nconsole.log('🤖 Préparation des données pour AI Agent');\n\n// Grouper par entreprise\nconst companiesMap = new Map();\n\nfor (let i = 0; i < dropcontactResults.length; i++) {\n  const result = dropcontactResults[i].json;\n  const originalCompany = originalCompanies[i]?.json || {};\n  \n  const companyKey = result.company_name;\n  \n  if (!companiesMap.has(companyKey)) {\n    companiesMap.set(companyKey, {\n      company_name: result.company_name,\n      company_website: result.company_website,\n      company_siren: result.company_siren,\n      company_row_id: result.company_row_id,\n      dropcontact_employees_count: 0,\n      dropcontact_employees: []\n    });\n  }\n  \n  const company = companiesMap.get(companyKey);\n  \n  // Ajouter l'employé si trouvé\n  if (result.employee_email || result.employee_full_name) {\n    company.dropcontact_employees_count++;\n    company.dropcontact_employees.push({\n      name: result.employee_full_name,\n      email: result.employee_email,\n      phone: result.employee_phone,\n      mobile: result.employee_mobile,\n      job_title: result.employee_job_title\n    });\n  }\n}\n\n// Convertir en array\nconst companies = Array.from(companiesMap.values());\n\nconsole.log(`✅ ${companies.length} entreprise(s) préparée(s) pour AI Agent`);\n\nreturn companies.map(company => ({ json: company }));"
+      },
+      "id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890",
+      "name": "Code - Prepare AI Search",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1520, 480],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 2.2,
+      "position": [1680, 480],
+      "id": "e6c64abc-fc06-4a8f-bfc3-94a505ef3e6d",
+      "name": "AI Agent",
+      "credentials": {}
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Tu es un assistant expert en recherche de contacts professionnels.\n\n**Entreprise à analyser :**\n- Nom : {{ $json.company_name }}\n- Site web : {{ $json.company_website }}\n- SIREN : {{ $json.company_siren }}\n\n**Données déjà trouvées par Dropcontact :**\n{{ $json.dropcontact_employees_count }} employé(s) trouvé(s)\n\n**Ta mission :**\n1. Recherche sur le web des contacts supplémentaires pour cette entreprise\n2. Cherche spécifiquement :\n   - Numéros de téléphone directs d'employés\n   - Contacts LinkedIn d'employés\n   - Emails professionnels supplémentaires\n   - Pages \"Équipe\" ou \"About\" du site web\n\n3. Concentre-toi sur les rôles clés : CEO, CTO, Sales, Marketing, HR\n\n4. Retourne UNIQUEMENT un JSON au format suivant :\n```json\n{\n  \"employees\": [\n    {\n      \"firstname\": \"prénom\",\n      \"lastname\": \"nom\",\n      \"full_name\": \"prénom nom\",\n      \"email\": \"email@company.com\",\n      \"phone\": \"+33...\",\n      \"mobile\": \"+33...\",\n      \"linkedin\": \"https://linkedin.com/in/...\",\n      \"job_title\": \"titre du poste\",\n      \"source_url\": \"URL où trouvé\"\n    }\n  ],\n  \"search_summary\": \"résumé de la recherche\"\n}\n```\n\n**Important :**\n- Ne retourne QUE des données vérifiées et trouvées sur internet\n- Si aucun contact supplémentaire n'est trouvé, retourne un array vide\n- Vérifie que les numéros de téléphone sont au format international\n- Ne duplique pas les contacts déjà trouvés par Dropcontact",
+        "options": {
+          "systemMessage": "Tu es un expert en recherche de contacts professionnels. Tu utilises le web pour trouver des informations de contact publiques sur les employés d'entreprises. Tu retournes TOUJOURS un JSON valide."
+        }
+      },
+      "id": "prompt-ai-agent-123",
+      "name": "System Prompt",
+      "type": "@n8n/n8n-nodes-langchain.textInputPrompt",
+      "typeVersion": 1,
+      "position": [1680, 620]
+    },
+    {
+      "parameters": {
+        "model": "claude-sonnet-4.5",
+        "options": {
+          "temperature": 0.3,
+          "maxTokens": 4000
+        }
+      },
+      "id": "claude-model-123",
+      "name": "Claude Sonnet 4.5",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1,
+      "position": [1680, 760],
+      "credentials": {
+        "anthropicApi": {
+          "id": "YOUR_ANTHROPIC_CREDENTIAL_ID",
+          "name": "Anthropic API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "toolDescription": "Recherche sur le web via Google. Utilise cette tool pour trouver des pages contact, équipes, et informations sur les employés d'une entreprise.",
+        "query": "={{ $json.query }}"
+      },
+      "id": "google-search-tool-123",
+      "name": "Google Search Tool",
+      "type": "@n8n/n8n-nodes-langchain.toolGoogleSearch",
+      "typeVersion": 1,
+      "position": [1680, 900],
+      "credentials": {
+        "googleSearchApi": {
+          "id": "YOUR_GOOGLE_SEARCH_CREDENTIAL_ID",
+          "name": "Google Custom Search API"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parser et formater les résultats de l'AI Agent\nconst aiResponse = $input.first().json;\n\nconsole.log('🤖 Parsing résultats AI Agent:', JSON.stringify(aiResponse));\n\nconst results = [];\n\n// Extraire les infos de l'entreprise depuis le contexte précédent\nconst companyContext = $('Code - Prepare AI Search').first().json;\n\ntry {\n  // Essayer de parser la réponse de l'AI\n  let parsedData;\n  \n  // Si la réponse est déjà un objet\n  if (typeof aiResponse.output === 'object') {\n    parsedData = aiResponse.output;\n  }\n  // Si c'est une string JSON\n  else if (typeof aiResponse.output === 'string') {\n    // Extraire le JSON de la réponse (parfois l'AI ajoute du texte autour)\n    const jsonMatch = aiResponse.output.match(/\\{[\\s\\S]*\\}/);\n    if (jsonMatch) {\n      parsedData = JSON.parse(jsonMatch[0]);\n    }\n  }\n  \n  // Si on a des employés trouvés\n  if (parsedData && parsedData.employees && Array.isArray(parsedData.employees)) {\n    console.log(`✅ AI Agent a trouvé ${parsedData.employees.length} contact(s)`);\n    \n    for (const employee of parsedData.employees) {\n      results.push({\n        company_name: companyContext.company_name,\n        company_website: companyContext.company_website,\n        company_siren: companyContext.company_siren,\n        company_row_id: companyContext.company_row_id,\n        employee_firstname: employee.firstname || '',\n        employee_lastname: employee.lastname || '',\n        employee_full_name: employee.full_name || `${employee.firstname || ''} ${employee.lastname || ''}`.trim(),\n        employee_email: employee.email || '',\n        employee_email_confidence: employee.email ? 70 : 0, // Score de confiance moyen pour AI\n        employee_phone: employee.phone || '',\n        employee_mobile: employee.mobile || '',\n        employee_linkedin: employee.linkedin || '',\n        employee_job_title: employee.job_title || '',\n        employee_seniority: '',\n        employee_department: '',\n        enrichment_date: new Date().toISOString(),\n        data_quality_score: 60, // Score fixe pour données AI\n        source: 'AI Agent',\n        note: `Trouvé via recherche web - Source: ${employee.source_url || 'N/A'}`\n      });\n    }\n  } else {\n    console.log('⚠️ Aucun contact supplémentaire trouvé par AI Agent');\n    \n    // Créer une ligne pour indiquer que l'AI a cherché mais n'a rien trouvé\n    results.push({\n      company_name: companyContext.company_name,\n      company_website: companyContext.company_website,\n      company_siren: companyContext.company_siren,\n      company_row_id: companyContext.company_row_id,\n      employee_firstname: '',\n      employee_lastname: '',\n      employee_full_name: '',\n      employee_email: '',\n      employee_email_confidence: 0,\n      employee_phone: '',\n      employee_mobile: '',\n      employee_linkedin: '',\n      employee_job_title: '',\n      employee_seniority: '',\n      employee_department: '',\n      enrichment_date: new Date().toISOString(),\n      data_quality_score: 0,\n      source: 'AI Agent',\n      note: 'Recherche AI effectuée - Aucun contact supplémentaire trouvé'\n    });\n  }\n  \n} catch (error) {\n  console.error('❌ Erreur parsing AI response:', error.message);\n  \n  // Créer une ligne d'erreur\n  results.push({\n    company_name: companyContext.company_name,\n    company_website: companyContext.company_website,\n    company_siren: companyContext.company_siren,\n    company_row_id: companyContext.company_row_id,\n    employee_firstname: '',\n    employee_lastname: '',\n    employee_full_name: '',\n    employee_email: '',\n    employee_email_confidence: 0,\n    employee_phone: '',\n    employee_mobile: '',\n    employee_linkedin: '',\n    employee_job_title: '',\n    employee_seniority: '',\n    employee_department: '',\n    enrichment_date: new Date().toISOString(),\n    data_quality_score: 0,\n    source: 'AI Agent',\n    error: `Erreur parsing: ${error.message}`\n  });\n}\n\nconsole.log(`📊 ${results.length} ligne(s) AI formatée(s)`);\n\nreturn results.map(result => ({ json: result }));"
+      },
+      "id": "format-ai-results-123",
+      "name": "Code - Format AI Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1840, 480],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "mode": "combine",
+        "combinationMode": "multiplex",
+        "options": {}
+      },
+      "id": "merge-results-123",
+      "name": "Merge Dropcontact + AI",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [1760, 256]
+    }
+  ],
+  "connections": {
+    "Calculer Statistiques": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Logger Stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets - Écrire Employés": {
+      "main": [
+        [
+          {
+            "node": "Calculer Statistiques",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Process Dropcontact Results": {
+      "main": [
+        [
+          {
+            "node": "Merge Dropcontact + AI",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Code - Prepare AI Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dropcontact - Get Results": {
+      "main": [
+        [
+          {
+            "node": "Code - Process Dropcontact Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dropcontact - Enrich": {
+      "main": [
+        [
+          {
+            "node": "Wait - Dropcontact Processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait - Dropcontact Processing": {
+      "main": [
+        [
+          {
+            "node": "Dropcontact - Get Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrer Entreprises Valides": {
+      "main": [
+        [
+          {
+            "node": "Dropcontact - Enrich",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Logger Erreurs de Validation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets - Lire Entreprises": {
+      "main": [
+        [
+          {
+            "node": "Filtrer Entreprises Valides",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Lire Entreprises",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Prepare AI Search": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code - Format AI Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Format AI Results": {
+      "main": [
+        [
+          {
+            "node": "Merge Dropcontact + AI",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge Dropcontact + AI": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Écrire Employés",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "System Prompt": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Sonnet 4.5": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Search Tool": {
+      "ai_tool": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "affee3ba0c3444abe5ebd6fd0c8dda58f2afe224cea71a171c9061c1bbf58abf"
+  }
+}

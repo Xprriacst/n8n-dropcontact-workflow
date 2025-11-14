@@ -1,0 +1,250 @@
+{
+  "name": "Google Sheets to Go High Level - AI Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20",
+          "mode": "list",
+          "cachedResultName": "google maps scraper - claude code",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=0",
+          "mode": "list",
+          "cachedResultName": "Contacts",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20/edit#gid=0"
+        },
+        "event": "rowUpdate",
+        "options": {}
+      },
+      "id": "a3aa5970-1b2f-4dc4-bb17-c6abbf8bc2c1",
+      "name": "Google Sheets Trigger",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "googleSheetsTriggerOAuth2Api": {
+          "id": "ODhbGZgPVSdeC01Y",
+          "name": "Google Sheets Trigger account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Tu es un expert en recherche de contacts commerciaux B2B.\n\nVoici les informations d'une entreprise :\n- Nom: {{ $json['Nom de l\\'entreprise'] }}\n- Adresse: {{ $json['Adresse'] }}\n- Téléphone: {{ $json['Téléphone'] }}\n- Site web: {{ $json['Site web'] }}\n- Activité: {{ $json['Activité / Catégorie'] }}\n\nTa mission :\n1. Visite le site web de l'entreprise\n2. Extrais TOUS les emails et contacts commerciaux disponibles\n3. Recherche particulièrement :\n   - Emails de contact (info@, contact@, commercial@, vente@, sales@, etc.)\n   - Noms et emails des dirigeants (CEO, directeur commercial, etc.)\n   - Contacts du service commercial\n   - Numéros de téléphone supplémentaires\n   - Page \"Contact\", \"À propos\", \"Équipe\"\n\n4. Retourne les informations au format JSON suivant :\n{\n  \"email_principal\": \"email principal de contact\",\n  \"telephone_commercial\": \"téléphone commercial si différent\",\n  \"emails\": [\"liste\", \"de\", \"tous\", \"les\", \"emails\"],\n  \"contacts\": [\n    {\n      \"nom\": \"Prénom Nom\",\n      \"poste\": \"Fonction\",\n      \"email\": \"email@entreprise.com\",\n      \"telephone\": \"+33...\"\n    }\n  ]\n}\n\nSois exhaustif et précis. Si tu ne trouves pas d'information, mets une chaîne vide ou un tableau vide.",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [
+        280,
+        0
+      ],
+      "id": "8a034bb6-a16e-4b38-96a9-2dd877e0f9d1",
+      "name": "AI Agent"
+    },
+    {
+      "parameters": {
+        "model": "gpt-4o",
+        "options": {
+          "temperature": 0.3,
+          "maxTokens": 3000
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.1,
+      "position": [
+        280,
+        200
+      ],
+      "id": "b2c3d4e5-6f7a-8b9c-0d1e-2f3a4b5c6d7e",
+      "name": "OpenAI Chat Model"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $fromAI('url', '', 'string') }}",
+        "options": {
+          "timeout": 15000
+        }
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        200
+      ],
+      "id": "c3d4e5f6-7a8b-9c0d-1e2f-3a4b5c6d7e8f",
+      "name": "HTTP Request Tool",
+      "description": "Permet à l'agent de visiter des sites web"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Récupère les données de l'AI Agent\nconst inputData = $input.all();\n\n// Récupère les données originales de l'entreprise depuis le trigger\nconst triggerData = $('Google Sheets Trigger').all();\nconst originalData = triggerData && triggerData.length > 0 ? triggerData[0].json : {};\n\n// Parse la réponse de l'AI Agent\nlet contactData = {\n  email_principal: '',\n  telephone_commercial: '',\n  emails: [],\n  contacts: []\n};\n\nif (inputData && inputData.length > 0) {\n  const agentOutput = inputData[0].json.output || inputData[0].json.text || '';\n  \n  try {\n    // Cherche le JSON dans la réponse\n    const jsonMatch = agentOutput.match(/\\{[\\s\\S]*\\}/);\n    if (jsonMatch) {\n      contactData = JSON.parse(jsonMatch[0]);\n    }\n  } catch (error) {\n    // Si parsing échoue, on garde la structure par défaut\n    console.log('Erreur parsing JSON:', error.message);\n  }\n}\n\n// Prépare les données pour Google Sheets\nconst output = {\n  'Nom de l\\'entreprise': originalData['Nom de l\\'entreprise'] || '',\n  'Adresse': originalData['Adresse'] || '',\n  'Téléphone': originalData['Téléphone'] || '',\n  'Site web': originalData['Site web'] || '',\n  'Activité / Catégorie': originalData['Activité / Catégorie'] || '',\n  'Note ⭐': originalData['Note ⭐'] || '',\n  'Avis': originalData['Avis'] || '',\n  'Email Principal': contactData.email_principal || '',\n  'Téléphone Commercial': contactData.telephone_commercial || originalData['Téléphone'] || '',\n  'Tous les Emails': Array.isArray(contactData.emails) ? contactData.emails.join(', ') : '',\n  'Contacts Détaillés': Array.isArray(contactData.contacts) ? JSON.stringify(contactData.contacts, null, 2) : '[]'\n};\n\nreturn { json: output };"
+      },
+      "id": "d4e5f6a7-8b9c-0d1e-2f3a-4b5c6d7e8f9a",
+      "name": "Code - Format Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        560,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20",
+          "mode": "list",
+          "cachedResultName": "google maps scraper - claude code",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "gid=1",
+          "mode": "list",
+          "cachedResultName": "Contacts Enrichis",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20/edit#gid=1"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "e5f6a7b8-9c0d-1e2f-3a4b-5c6d7e8f9a0b",
+      "name": "Google Sheets - Write Enriched Data",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [
+        840,
+        0
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "ODhbGZgPVSdeC01Y",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "email": "={{ $json['Email Principal'] }}",
+        "additionalFields": {
+          "customFields": {
+            "values": [
+              {
+                "fieldId": {
+                  "__rl": true,
+                  "value": "PbyJghmRHJDmFeUmn0zz",
+                  "mode": "list",
+                  "cachedResultName": "Send email"
+                }
+              }
+            ]
+          },
+          "name": "={{ $json['Nom de l\\'entreprise'] }}",
+          "phone": "={{ $json['Téléphone Commercial'] }}",
+          "tags": "entreprise-enrichie-ai"
+        },
+        "requestOptions": {}
+      },
+      "id": "ca45d19e-95d3-475a-9e60-7fe1701f74b8",
+      "name": "HighLevel - Create/Update Contact",
+      "type": "n8n-nodes-base.highLevel",
+      "typeVersion": 2,
+      "position": [
+        840,
+        200
+      ],
+      "credentials": {
+        "highLevelOAuth2Api": {
+          "id": "XhiiWdOiaWi2SVrl",
+          "name": "HighLevel account"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Google Sheets Trigger": {
+      "main": [
+        [
+          {
+            "node": "AI Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Agent": {
+      "main": [
+        [
+          {
+            "node": "Code - Format Data",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ],
+      "ai_languageModel": [
+        [
+          {
+            "node": "OpenAI Chat Model",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ],
+      "ai_tool": [
+        [
+          {
+            "node": "HTTP Request Tool",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Format Data": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Write Enriched Data",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "HighLevel - Create/Update Contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "affee3ba0c3444abe5ebd6fd0c8dda58f2afe224cea71a171c9061c1bbf58abf"
+  },
+  "updatedAt": "2025-11-11T14:27:00.000Z",
+  "versionId": "2"
+}

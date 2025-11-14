@@ -1,0 +1,336 @@
+{
+  "name": "Google Sheets to GHL - Dropcontact Enrichment",
+  "nodes": [
+    {
+      "parameters": {
+        "pollTimes": {
+          "item": [
+            {
+              "mode": "everyMinute"
+            }
+          ]
+        },
+        "documentId": {
+          "__rl": true,
+          "value": "14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20",
+          "mode": "list",
+          "cachedResultName": "google maps scraper - claude code",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1608864873,
+          "mode": "list",
+          "cachedResultName": "Entreprises",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20/edit#gid=1608864873"
+        },
+        "event": "rowUpdate",
+        "options": {}
+      },
+      "id": "trigger-001",
+      "name": "Google Sheets Trigger",
+      "type": "n8n-nodes-base.googleSheetsTrigger",
+      "typeVersion": 1,
+      "position": [0, 300],
+      "credentials": {
+        "googleSheetsTriggerOAuth2Api": {
+          "id": "ODhbGZgPVSdeC01Y",
+          "name": "Google Sheets Trigger account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dropcontact.io/batch",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "data",
+              "value": "=[{\"company\": \"{{ $json['Nom de l\\'entreprise'] }}\", \"website\": \"{{ $json['Site web'] }}\", \"siren\": \"\"}]"
+            },
+            {
+              "name": "siren_lookup",
+              "value": "true"
+            },
+            {
+              "name": "num_people",
+              "value": "5"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "dropcontact-001",
+      "name": "Dropcontact - Search Contacts",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [280, 300],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "DROPCONTACT_API_KEY",
+          "name": "Dropcontact API"
+        }
+      },
+      "notes": "Recherche jusqu'à 5 contacts par entreprise"
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.dropcontact.io/batch/{{ $json.request_id }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {}
+      },
+      "id": "dropcontact-002",
+      "name": "Dropcontact - Get Results",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [560, 300],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "DROPCONTACT_API_KEY",
+          "name": "Dropcontact API"
+        }
+      },
+      "notes": "Récupère les résultats de l'enrichissement"
+    },
+    {
+      "parameters": {
+        "unit": "seconds",
+        "amount": 10
+      },
+      "id": "wait-001",
+      "name": "Wait",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [420, 300],
+      "webhookId": "wait-dropcontact"
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Tu es un expert en scoring de contacts B2B pour la prospection publicitaire (éditeur de presse).\n\nVoici les contacts trouvés pour l'entreprise {{ $('Google Sheets Trigger').item.json['Nom de l\\'entreprise'] }} :\n\n{{ JSON.stringify($json.data, null, 2) }}\n\nTa mission :\n1. Score chaque contact de 0 à 10 selon ces critères :\n\n**PRIORITÉ MAXIMALE (Score 9-10)** :\n- Directeur Marketing / CMO\n- Directeur Communication\n- Responsable Achats Médias / Publicité\n- CEO/DG (pour PME uniquement)\n\n**PRIORITÉ HAUTE (Score 7-8)** :\n- Responsable Marketing Digital\n- Directeur Commercial\n- Responsable Business Development\n\n**PRIORITÉ MOYENNE (Score 5-6)** :\n- Chef de projet Marketing\n- Responsable E-commerce\n- Growth Manager\n\n**À ÉVITER (Score 0-3)** :\n- Postes techniques (CTO, DSI, Dev)\n- RH / Admin / Compta\n- Support / SAV\n\n2. Sélectionne les 3 MEILLEURS contacts (scores les plus élevés)\n\n3. Retourne UNIQUEMENT ce JSON :\n{\n  \"contact_1\": {\n    \"nom\": \"Prénom Nom\",\n    \"poste\": \"Fonction exacte\",\n    \"email\": \"email@entreprise.fr\",\n    \"telephone\": \"+33...\",\n    \"linkedin\": \"URL LinkedIn\",\n    \"score\": 10,\n    \"raison_score\": \"Explication courte\"\n  },\n  \"contact_2\": { ... },\n  \"contact_3\": { ... },\n  \"total_contacts_analyses\": 5\n}\n\nSi moins de 3 contacts pertinents, mets les champs vides pour les contacts manquants.",
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 1.7,
+      "position": [700, 300],
+      "id": "ai-scoring-001",
+      "name": "AI Agent - Score Contacts"
+    },
+    {
+      "parameters": {
+        "model": "gpt-4o",
+        "options": {
+          "temperature": 0.2,
+          "maxTokens": 2000
+        }
+      },
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.1,
+      "position": [700, 500],
+      "id": "openai-001",
+      "name": "OpenAI Chat Model",
+      "credentials": {
+        "openAiApi": {
+          "id": "cfCVOI8aC8r1CaGM",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Récupère les données originales de l'entreprise\nconst triggerData = $('Google Sheets Trigger').all();\nconst originalData = triggerData && triggerData.length > 0 ? triggerData[0].json : {};\n\n// Récupère le scoring de l'AI Agent\nconst inputData = $input.all();\nlet scoredContacts = {\n  contact_1: {},\n  contact_2: {},\n  contact_3: {},\n  total_contacts_analyses: 0\n};\n\nif (inputData && inputData.length > 0) {\n  const agentOutput = inputData[0].json.output || inputData[0].json.text || '';\n  \n  try {\n    const jsonMatch = agentOutput.match(/\\{[\\s\\S]*\\}/);\n    if (jsonMatch) {\n      scoredContacts = JSON.parse(jsonMatch[0]);\n    }\n  } catch (error) {\n    console.log('Erreur parsing AI scoring:', error.message);\n  }\n}\n\n// Prépare les données enrichies pour Google Sheets\nconst output = {\n  // Données originales\n  'Nom de l\\'entreprise': originalData['Nom de l\\'entreprise'] || '',\n  'Adresse': originalData['Adresse'] || '',\n  'Téléphone': originalData['Téléphone'] || '',\n  'Site web': originalData['Site web'] || '',\n  'Activité / Catégorie': originalData['Activité / Catégorie'] || '',\n  'Note ⭐': originalData['Note ⭐'] || '',\n  'Avis': originalData['Avis'] || '',\n  \n  // Contact 1 (Prioritaire)\n  'Contact 1 - Nom': scoredContacts.contact_1?.nom || '',\n  'Contact 1 - Poste': scoredContacts.contact_1?.poste || '',\n  'Contact 1 - Email': scoredContacts.contact_1?.email || '',\n  'Contact 1 - Téléphone': scoredContacts.contact_1?.telephone || '',\n  'Contact 1 - LinkedIn': scoredContacts.contact_1?.linkedin || '',\n  'Contact 1 - Score': scoredContacts.contact_1?.score || 0,\n  'Contact 1 - Raison': scoredContacts.contact_1?.raison_score || '',\n  \n  // Contact 2 (Prioritaire)\n  'Contact 2 - Nom': scoredContacts.contact_2?.nom || '',\n  'Contact 2 - Poste': scoredContacts.contact_2?.poste || '',\n  'Contact 2 - Email': scoredContacts.contact_2?.email || '',\n  'Contact 2 - Téléphone': scoredContacts.contact_2?.telephone || '',\n  'Contact 2 - LinkedIn': scoredContacts.contact_2?.linkedin || '',\n  'Contact 2 - Score': scoredContacts.contact_2?.score || 0,\n  'Contact 2 - Raison': scoredContacts.contact_2?.raison_score || '',\n  \n  // Contact 3 (Secondaire)\n  'Contact 3 - Nom': scoredContacts.contact_3?.nom || '',\n  'Contact 3 - Poste': scoredContacts.contact_3?.poste || '',\n  'Contact 3 - Email': scoredContacts.contact_3?.email || '',\n  'Contact 3 - Téléphone': scoredContacts.contact_3?.telephone || '',\n  'Contact 3 - LinkedIn': scoredContacts.contact_3?.linkedin || '',\n  'Contact 3 - Score': scoredContacts.contact_3?.score || 0,\n  'Contact 3 - Raison': scoredContacts.contact_3?.raison_score || '',\n  \n  // Métadonnées\n  'Total Contacts Analysés': scoredContacts.total_contacts_analyses || 0,\n  'Date Enrichissement': new Date().toISOString().split('T')[0],\n  'Source': 'Dropcontact + AI Scoring'\n};\n\nreturn { json: output };"
+      },
+      "id": "code-format-001",
+      "name": "Code - Format Enriched Data",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [980, 300]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20",
+          "mode": "list",
+          "cachedResultName": "google maps scraper - claude code",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20/edit?usp=drivesdk"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1405402640,
+          "mode": "list",
+          "cachedResultName": "Contacts Enrichis",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20/edit#gid=1405402640"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "sheets-write-001",
+      "name": "Google Sheets - Write Enriched Data",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.4,
+      "position": [1260, 300],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RTdk2CC4XVeQOgqd",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "multiplex",
+        "fieldsToSplitOut": "Contact 1 - Email,Contact 2 - Email,Contact 3 - Email",
+        "options": {}
+      },
+      "id": "split-contacts-001",
+      "name": "Split Contacts for GHL",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [1260, 500],
+      "notes": "Sépare les 3 contacts pour envoi individuel à HighLevel"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": false,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "leftValue": "={{ $json.email }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "leftValue": "={{ $json.score }}",
+              "rightValue": 5,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "filter-quality-001",
+      "name": "Filter - Quality Contacts Only",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [1260, 700],
+      "notes": "Ne garde que les contacts avec email ET score > 5"
+    },
+    {
+      "parameters": {
+        "email": "={{ $json['Contact 1 - Email'] || $json['Contact 2 - Email'] || $json['Contact 3 - Email'] }}",
+        "additionalFields": {
+          "firstName": "={{ $json['Contact 1 - Nom'] || $json['Contact 2 - Nom'] || $json['Contact 3 - Nom'] }}",
+          "lastName": "",
+          "name": "={{ $json['Nom de l\\'entreprise'] }}",
+          "phone": "={{ $json['Contact 1 - Téléphone'] || $json['Contact 2 - Téléphone'] || $json['Contact 3 - Téléphone'] }}",
+          "companyName": "={{ $json['Nom de l\\'entreprise'] }}",
+          "tags": "dropcontact-enrichi,score-{{ $json['Contact 1 - Score'] || $json['Contact 2 - Score'] || $json['Contact 3 - Score'] }}",
+          "customFields": {
+            "values": [
+              {
+                "fieldId": "poste",
+                "fieldValue": "={{ $json['Contact 1 - Poste'] || $json['Contact 2 - Poste'] || $json['Contact 3 - Poste'] }}"
+              },
+              {
+                "fieldId": "linkedin",
+                "fieldValue": "={{ $json['Contact 1 - LinkedIn'] || $json['Contact 2 - LinkedIn'] || $json['Contact 3 - LinkedIn'] }}"
+              },
+              {
+                "fieldId": "score_qualite",
+                "fieldValue": "={{ $json['Contact 1 - Score'] || $json['Contact 2 - Score'] || $json['Contact 3 - Score'] }}"
+              },
+              {
+                "fieldId": "source_enrichissement",
+                "fieldValue": "Dropcontact + AI"
+              }
+            ]
+          }
+        },
+        "requestOptions": {}
+      },
+      "id": "ghl-create-001",
+      "name": "HighLevel - Create Contact",
+      "type": "n8n-nodes-base.highLevel",
+      "typeVersion": 2,
+      "position": [1540, 700],
+      "credentials": {
+        "highLevelOAuth2Api": {
+          "id": "XhiiWdOiaWi2SVrl",
+          "name": "HighLevel account"
+        }
+      },
+      "notes": "Crée un contact par personne (3 contacts max par entreprise)"
+    }
+  ],
+  "connections": {
+    "Google Sheets Trigger": {
+      "main": [[{"node": "Dropcontact - Search Contacts", "type": "main", "index": 0}]]
+    },
+    "Dropcontact - Search Contacts": {
+      "main": [[{"node": "Wait", "type": "main", "index": 0}]]
+    },
+    "Wait": {
+      "main": [[{"node": "Dropcontact - Get Results", "type": "main", "index": 0}]]
+    },
+    "Dropcontact - Get Results": {
+      "main": [[{"node": "AI Agent - Score Contacts", "type": "main", "index": 0}]]
+    },
+    "AI Agent - Score Contacts": {
+      "main": [[{"node": "Code - Format Enriched Data", "type": "main", "index": 0}]]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [[{"node": "AI Agent - Score Contacts", "type": "ai_languageModel", "index": 0}]]
+    },
+    "Code - Format Enriched Data": {
+      "main": [
+        [
+          {"node": "Google Sheets - Write Enriched Data", "type": "main", "index": 0},
+          {"node": "Split Contacts for GHL", "type": "main", "index": 0}
+        ]
+      ]
+    },
+    "Split Contacts for GHL": {
+      "main": [[{"node": "Filter - Quality Contacts Only", "type": "main", "index": 0}]]
+    },
+    "Filter - Quality Contacts Only": {
+      "main": [[{"node": "HighLevel - Create Contact", "type": "main", "index": 0}]]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false,
+    "instanceId": "affee3ba0c3444abe5ebd6fd0c8dda58f2afe224cea71a171c9061c1bbf58abf"
+  }
+}

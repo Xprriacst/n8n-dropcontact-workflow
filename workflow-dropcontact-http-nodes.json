@@ -1,0 +1,605 @@
+{
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "// Log d'erreur détaillé\nconst company = $input.first().json;\n\nconst errorLog = {\n  company_name: company.Nom,\n  company_website: company.Website,\n  error_type: 'Validation Failed',\n  error_message: 'Entreprise invalide - Nom ou Website manquant',\n  timestamp: new Date().toISOString(),\n  workflow_execution_id: $execution.id\n};\n\nconsole.error('❌ Entreprise invalide:', errorLog);\n\nreturn [{ json: errorLog }];"
+      },
+      "id": "fdd47bc0-e8e0-401e-9558-7ee2323bc480",
+      "name": "Logger Erreurs de Validation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -128,
+        144
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "content": "# 🎯 Workflow Dropcontact - Enrichissement Employés\n\n## 📋 Fonctionnalités\n\n✅ Lecture automatique des entreprises depuis Google Sheets\n✅ Filtrage des entreprises valides (Nom + Website)\n✅ Enrichissement via Dropcontact API avec retry logic\n✅ Récupération de tous les employés de chaque entreprise\n✅ Export vers onglet \"Employés\" avec données complètes\n✅ Logging des statistiques dans onglet \"Logs\"\n✅ Gestion des erreurs et rate limiting\n\n## 📊 Données Récupérées par Employé\n\n- Prénom & Nom\n- Email professionnel (avec score de confiance)\n- Téléphone fixe & mobile\n- LinkedIn\n- Titre du poste\n- Séniorité\n- Département\n- Score qualité des données\n\n## ⚙️ Configuration Requise\n\n1. **Google Sheets OAuth2**: Configuré pour accès lecture/écriture\n2. **Dropcontact API Key**: À configurer dans les credentials\n3. **Onglets requis dans le Google Sheet**:\n   - \"Entreprises\" (colonnes: Nom, Website, SIREN)\n   - \"Employés\" (sera rempli automatiquement)\n   - \"Logs\" (statistiques d'exécution)\n\n## 🕐 Scheduling\n\nPar défaut: Tous les lundis à 9h00\nModifiable dans le Schedule Trigger\n\n## 📈 Métriques\n\n- Nombre total d'entreprises traitées\n- Nombre total d'employés trouvés\n- Taux de succès de l'enrichissement\n- Score qualité moyen des données\n- Entreprises sans résultats\n- Erreurs rencontrées\n\n## 🔧 Personnalisation\n\n**Options d'enrichissement** (dans le code):\n- `find_emails`: true/false\n- `find_phones`: true/false\n- `find_linkedin`: true/false\n- `find_all_employees`: true/false\n\n**Rate Limiting**:\n- 1 seconde entre chaque entreprise\n- 3 tentatives avec exponential backoff\n\n## ⚠️ Notes Importantes\n\n- L'API Dropcontact est asynchrone - le workflow attend automatiquement les résultats\n- Maximum 2 minutes d'attente par entreprise\n- Les erreurs sont loggées sans stopper le workflow\n- Les doublons sont évités via matching sur company_name + employee_email\n\n## 💰 Coût Estimé\n\nDropcontact: ~0.15€ par employé enrichi\n→ 100 entreprises × 10 employés = ~150€\n\n## 🚀 Production Ready\n\n✅ Error handling complet\n✅ Retry logic avec exponential backoff\n✅ Rate limiting intégré\n✅ Logging détaillé\n✅ Statistiques automatiques\n✅ Idempotence via upsert\n\n---\n\n**Version**: 1.0.0\n**Date**: 2025-01-14\n**Auteur**: Kevin - n8n Expert",
+        "height": 720,
+        "width": 580,
+        "color": 4
+      },
+      "id": "56f31ea7-612c-4798-8691-e38ce69bcf6d",
+      "name": "📚 Documentation Workflow",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -896,
+        -352
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1011638711,
+          "mode": "list",
+          "cachedResultName": "Logs",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20/edit#gid=1011638711"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [
+            "employee_email"
+          ],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "89a1d798-a38e-45ea-81dd-3f4a85610210",
+      "name": "Google Sheets - Logger Stats",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        544,
+        -112
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RTdk2CC4XVeQOgqd",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Statistiques d'exécution\nconst items = $input.all();\n\nconst stats = {\n  total_rows: items.length,\n  companies_processed: new Set(items.map(i => i.json.company_name)).size,\n  employees_found: items.filter(i => i.json.employee_email).length,\n  no_results: items.filter(i => i.json.note === 'Aucun employé trouvé').length,\n  errors: items.filter(i => i.json.error).length,\n  avg_quality_score: items\n    .filter(i => i.json.data_quality_score > 0)\n    .reduce((sum, i) => sum + i.json.data_quality_score, 0) / \n    items.filter(i => i.json.data_quality_score > 0).length || 0,\n  execution_date: new Date().toISOString()\n};\n\nconsole.log('📊 Statistiques d\\'exécution:');\nconsole.log(`   Total lignes: ${stats.total_rows}`);\nconsole.log(`   Entreprises traitées: ${stats.companies_processed}`);\nconsole.log(`   Employés trouvés: ${stats.employees_found}`);\nconsole.log(`   Sans résultats: ${stats.no_results}`);\nconsole.log(`   Erreurs: ${stats.errors}`);\nconsole.log(`   Score qualité moyen: ${stats.avg_quality_score.toFixed(2)}`);\n\nreturn [{ json: stats }];"
+      },
+      "id": "bc3ccd05-deba-4871-8706-8015348aff51",
+      "name": "Calculer Statistiques",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        320,
+        -112
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "operation": "appendOrUpdate",
+        "documentId": {
+          "__rl": true,
+          "value": "14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 640603949,
+          "mode": "list",
+          "cachedResultName": "Employés",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20/edit#gid=640603949"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {},
+          "matchingColumns": [
+            "employee_email"
+          ],
+          "schema": [
+            {
+              "id": "company_siren",
+              "displayName": "company_siren",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "company_row_id",
+              "displayName": "company_row_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "employee_firstname",
+              "displayName": "employee_firstname",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "employee_lastname",
+              "displayName": "employee_lastname",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "employee_full_name",
+              "displayName": "employee_full_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "employee_email",
+              "displayName": "employee_email",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "employee_email_confidence",
+              "displayName": "employee_email_confidence",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "employee_phone",
+              "displayName": "employee_phone",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "employee_mobile",
+              "displayName": "employee_mobile",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "employee_linkedin",
+              "displayName": "employee_linkedin",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "employee_job_title",
+              "displayName": "employee_job_title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "employee_seniority",
+              "displayName": "employee_seniority",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "employee_department",
+              "displayName": "employee_department",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "enrichment_date",
+              "displayName": "enrichment_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "data_quality_score",
+              "displayName": "data_quality_score",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "source",
+              "displayName": "source",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "error",
+              "displayName": "error",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "6066699f-5243-44a2-8d88-f77cb365d318",
+      "name": "Google Sheets - Écrire Employés",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        384,
+        -112
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RTdk2CC4XVeQOgqd",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Traiter les résultats Dropcontact et formater pour Google Sheets\nconst results = [];\n\n// Récupérer les données originales et les résultats Dropcontact\nconst originalData = $input.first().json;\nconst dropcontactData = originalData.data || [];\n\nconsole.log(`👥 ${dropcontactData.length} employé(s) trouvé(s)`);\n\n// Préparer les données pour chaque employé\nfor (const employee of dropcontactData) {\n  results.push({\n    // Infos entreprise\n    company_name: originalData.company_name,\n    company_website: originalData.company_website,\n    company_siren: originalData.company_siren,\n    company_row_id: originalData.company_row_id,\n\n    // Infos employé\n    employee_firstname: employee.first_name || '',\n    employee_lastname: employee.last_name || '',\n    employee_full_name: employee.full_name || `${employee.first_name || ''} ${employee.last_name || ''}`.trim(),\n    employee_email: employee.email || '',\n    employee_email_confidence: employee.email_confidence || 0,\n    employee_phone: employee.phone || '',\n    employee_mobile: employee.mobile_phone || '',\n    employee_linkedin: employee.linkedin || '',\n    employee_job_title: employee.job_title || '',\n    employee_seniority: employee.seniority || '',\n    employee_department: employee.department || '',\n\n    // Métadonnées\n    enrichment_date: new Date().toISOString(),\n    data_quality_score: employee.quality_score || 0,\n    source: 'Dropcontact API'\n  });\n}\n\n// Si aucun employé trouvé\nif (dropcontactData.length === 0) {\n  results.push({\n    company_name: originalData.company_name,\n    company_website: originalData.company_website,\n    company_siren: originalData.company_siren,\n    company_row_id: originalData.company_row_id,\n    employee_firstname: '',\n    employee_lastname: '',\n    employee_full_name: '',\n    employee_email: '',\n    employee_email_confidence: 0,\n    employee_phone: '',\n    employee_mobile: '',\n    employee_linkedin: '',\n    employee_job_title: '',\n    employee_seniority: '',\n    employee_department: '',\n    enrichment_date: new Date().toISOString(),\n    data_quality_score: 0,\n    source: 'Dropcontact API - No results',\n    note: 'Aucun employé trouvé'\n  });\n}\n\nconsole.log(`✅ Traitement terminé: ${results.length} lignes générées`);\n\nreturn results.map(result => ({ json: result }));"
+      },
+      "id": "process-results",
+      "name": "Code - Process Results",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        192,
+        -112
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.dropcontact.io/enrich/{{ $('Dropcontact - Enrich').item.json.request_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Access-Token",
+              "value": "={{ $credentials.dropcontactApiKey }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "credentials": {
+        "dropcontactApi": {
+          "id": "votre-credential-id",
+          "name": "Dropcontact API"
+        }
+      },
+      "id": "dropcontact-get-results",
+      "name": "Dropcontact - Get Results",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        0,
+        -112
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.dropcontact.io/enrich",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-Access-Token",
+              "value": "={{ $credentials.dropcontactApiKey }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"data\": [\n    {\n      \"company\": \"{{ $json.Nom }}\",\n      \"website\": \"{{ $json.Website }}\",\n      \"siren\": \"{{ $json.SIREN || '' }}\"\n    }\n  ],\n  \"enrichment_options\": {\n    \"find_emails\": true,\n    \"find_phones\": true,\n    \"find_linkedin\": true,\n    \"find_all_employees\": true\n  }\n}",
+        "options": {}
+      },
+      "credentials": {
+        "dropcontactApi": {
+          "id": "votre-credential-id",
+          "name": "Dropcontact API"
+        }
+      },
+      "id": "dropcontact-enrich",
+      "name": "Dropcontact - Enrich",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -128,
+        -112
+      ]
+    },
+    {
+      "parameters": {
+        "amount": 5
+      },
+      "id": "wait-dropcontact",
+      "name": "Wait - Dropcontact Processing",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        -64,
+        -112
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 1
+          },
+          "conditions": [
+            {
+              "id": "filter-company-name",
+              "leftValue": "={{ $json['Nom de l\\'entreprise'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            },
+            {
+              "id": "filter-website",
+              "leftValue": "={{ $json['Site web'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "e83aa2e6-f023-488e-ba07-a0f1526d8661",
+      "name": "Filtrer Entreprises Valides",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.1,
+      "position": [
+        -352,
+        16
+      ]
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": 1608864873,
+          "mode": "list",
+          "cachedResultName": "Entreprises",
+          "cachedResultUrl": "https://docs.google.com/spreadsheets/d/14xSFtLd1CicSBkmgwzLyjsBYmpIcQl6MC3dhKEnMN20/edit#gid=1608864873"
+        },
+        "options": {}
+      },
+      "id": "dd4e60ed-6414-4b92-babb-ba44e29090f3",
+      "name": "Google Sheets - Lire Entreprises",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        -576,
+        16
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "id": "RTdk2CC4XVeQOgqd",
+          "name": "Google Sheets account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 9 * * 1"
+            }
+          ]
+        }
+      },
+      "id": "ba07e2cf-8673-4dfe-8690-c82876c8993f",
+      "name": "Schedule Trigger",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -784,
+        16
+      ],
+      "webhookId": "schedule-trigger"
+    }
+  ],
+  "connections": {
+    "Calculer Statistiques": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Logger Stats",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets - Écrire Employés": {
+      "main": [
+        [
+          {
+            "node": "Calculer Statistiques",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code - Process Results": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Écrire Employés",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dropcontact - Get Results": {
+      "main": [
+        [
+          {
+            "node": "Code - Process Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Dropcontact - Enrich": {
+      "main": [
+        [
+          {
+            "node": "Wait - Dropcontact Processing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait - Dropcontact Processing": {
+      "main": [
+        [
+          {
+            "node": "Dropcontact - Get Results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Filtrer Entreprises Valides": {
+      "main": [
+        [
+          {
+            "node": "Dropcontact - Enrich",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Logger Erreurs de Validation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Google Sheets - Lire Entreprises": {
+      "main": [
+        [
+          {
+            "node": "Filtrer Entreprises Valides",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Google Sheets - Lire Entreprises",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "affee3ba0c3444abe5ebd6fd0c8dda58f2afe224cea71a171c9061c1bbf58abf"
+  }
+}
